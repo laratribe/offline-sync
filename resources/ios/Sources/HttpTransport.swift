@@ -150,10 +150,15 @@ final class OfflineSyncHttpTransport: NSObject, OfflineSyncTransport, URLSession
 
             defer { try? FileManager.default.removeItem(at: body) }
             var failure: Error?
+            var reported: Int64 = -1
             let answer = try exchange(request, file: body, timeoutMs: config.uploadTimeoutMs, limit: config.maxResponseBytes) {
+                reported = $0
                 do { try uploads.progress($0, $1) } catch { failure = error }
             }
             if let failure { throw failure }
+            // The system may skip the last report, or every one of a quick upload.
+            let total = (try? FileManager.default.attributesOfItem(atPath: body.path)[.size] as? NSNumber)?.int64Value ?? 0
+            if (200...299).contains(answer.status), reported < total { try uploads.progress(total, total) }
             return outcome(answer)
         } catch let error as URLError {
             if lock.withLock({ stopped }) { return .stopped }

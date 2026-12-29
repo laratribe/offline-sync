@@ -6,7 +6,8 @@ final class PolicyTests: XCTestCase {
     private var vectors: [String: Any] = [:]
 
     override func setUpWithError() throws {
-        let url = Bundle.module.url(forResource: "policy-vectors", withExtension: "json", subdirectory: "Fixtures")!
+        // Read in place: some Xcode versions copy a linked folder as a broken link.
+        let url = URL(fileURLWithPath: #filePath).appendingPathComponent("../../../../Fixtures/policy-vectors.json").standardizedFileURL
         vectors = try JSONSerialization.jsonObject(with: Data(contentsOf: url)) as! [String: Any]
     }
 

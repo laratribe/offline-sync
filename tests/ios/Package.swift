@@ -8,6 +8,6 @@ let package = Package(
     platforms: [.macOS(.v14)],
     targets: [
         .target(name: "OfflineSync"),
-        .testTarget(name: "OfflineSyncTests", dependencies: ["OfflineSync"], resources: [.copy("Fixtures")]),
+        .testTarget(name: "OfflineSyncTests", dependencies: ["OfflineSync"]),
     ]
 )
