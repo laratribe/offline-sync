@@ -230,6 +230,30 @@ class SyncTest : Harness() {
         assertEquals(40, keys.toSet().size)
     }
 
+    @Test fun losingOrSwitchingTheNetworkCostsNoAttempt() {
+        for (after in listOf(NetworkState(false, "none", false), NetworkState(true, "cellular", true))) {
+            state = NetworkState(true, "wifi", false)
+            var requests = 0
+            server.dispatcher = object : Dispatcher() {
+                override fun dispatch(request: RecordedRequest): MockResponse {
+                    if (++requests > 1) return MockResponse().setResponseCode(200)
+                    state = after
+                    return MockResponse().setSocketPolicy(SocketPolicy.DISCONNECT_AFTER_REQUEST)
+                }
+            }
+            val id = enqueue("/items", "max_attempts" to 1)
+            runner.run("manual")
+            if (!after.connected) {
+                assertEquals("pending", status(id))
+                assertEquals(0, store.find(id).getInt("attempts"))
+                state = NetworkState(true, "wifi", false)
+                runner.run("connectivity")
+            }
+            assertEquals("completed", status(id))
+            assertEquals(2, requests)
+        }
+    }
+
     @Test fun beingStoppedBySystemCostsNoAttempt() {
         server.enqueue(MockResponse().setSocketPolicy(SocketPolicy.NO_RESPONSE))
         configure("timeout_ms" to 30_000)

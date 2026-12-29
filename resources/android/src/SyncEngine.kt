@@ -4,6 +4,7 @@ import android.Manifest
 import android.app.ActivityManager
 import android.app.NotificationChannel
 import android.app.NotificationManager
+import android.app.PendingIntent
 import android.content.Context
 import android.content.pm.PackageManager
 import android.net.ConnectivityManager
@@ -28,6 +29,7 @@ import java.io.File
 import java.util.concurrent.Executors
 import java.util.concurrent.ScheduledFuture
 import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicInteger
 
 /**
  * Connects the runner to Android: connectivity callbacks, app lifecycle,
@@ -50,7 +52,7 @@ class SyncEngine private constructor(private val context: Context) {
     // Not backed up: the encryption key cannot leave this device, so a restored
     // copy would be unreadable, and could replay another device's requests.
     val store = QueueStore(File(context.noBackupFilesDir, "offline-sync"), KeystoreCipher())
-    val runner = SyncRunner(store, HttpTransport(), ::network, ::emit)
+    val runner = SyncRunner(store, HttpTransport(), ::network, ::emit, networkGraceMs = 1000)
 
     private val connectivity = context.getSystemService(ConnectivityManager::class.java)
     private val executor = Executors.newSingleThreadScheduledExecutor { Thread(it, "offline-sync") }
@@ -58,6 +60,8 @@ class SyncEngine private constructor(private val context: Context) {
     private var timer: ScheduledFuture<*>? = null
     private var watching = false
     @Volatile private var foreground = false
+    /** Completed since the app was last open. */
+    private val unannounced = AtomicInteger()
     private var lastNetwork: Triple<Boolean, String, Boolean>? = null
 
     /** Called with the app's process in the foreground. Safe to call again. */
@@ -72,6 +76,7 @@ class SyncEngine private constructor(private val context: Context) {
         })
         NativePHPLifecycle.on(NativePHPLifecycle.Events.ON_RESUME) {
             foreground = true
+            unannounced.set(0)
             background { if (runner.config().autoSync) sync("foreground") else schedule() }
         }
         NativePHPLifecycle.on(NativePHPLifecycle.Events.ON_PAUSE) {
@@ -128,7 +133,8 @@ class SyncEngine private constructor(private val context: Context) {
 
     private fun sync(reason: String) {
         try {
-            runner.run(reason)
+            // Also when the app is only cached: the worker then finds nothing left.
+            notifyCompleted(runner.run(reason))
         } finally {
             schedule()
         }
@@ -219,13 +225,19 @@ class SyncEngine private constructor(private val context: Context) {
         }
     }
 
-    fun notifyCompleted(count: Int) {
+    /** Tell the user, unless they are looking at the app. */
+    fun notifyCompleted(completed: Int) {
+        if (completed == 0 || foreground) return
+        // The next notification replaces this one, so it must include it.
+        val count = unannounced.addAndGet(completed)
         val config = runner.config()
-        if (!config.notify || count == 0) return
+        if (!config.notify) return
         if (Build.VERSION.SDK_INT >= 33 &&
             ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
         ) return
 
+        val open = context.packageManager.getLaunchIntentForPackage(context.packageName)
+            ?.let { PendingIntent.getActivity(context, 0, it, PendingIntent.FLAG_IMMUTABLE) }
         val manager = context.getSystemService(NotificationManager::class.java)
         manager.createNotificationChannel(NotificationChannel(CHANNEL, "Sync", NotificationManager.IMPORTANCE_LOW))
         manager.notify(
@@ -234,6 +246,7 @@ class SyncEngine private constructor(private val context: Context) {
                 .setSmallIcon(android.R.drawable.stat_notify_sync)
                 .setContentTitle(config.notifyTitle)
                 .setContentText(config.notifyBody.replace(":count", count.toString()))
+                .setContentIntent(open)
                 .setAutoCancel(true)
                 .build(),
         )

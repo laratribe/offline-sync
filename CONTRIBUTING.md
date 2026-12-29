@@ -9,6 +9,7 @@ composer install && composer test            # PHP API
 cd tests/android && ./gradlew testDebugUnitTest          # Kotlin on Robolectric
 cd tests/android && ./gradlew connectedDebugAndroidTest  # Kotlin on a device or emulator
 cd tests/ios && swift test                   # Swift, on macOS
+node --test tests/js/*.mjs                   # JavaScript helper
 ```
 
 One device test needs mobile data only and is skipped otherwise. Run `adb shell svc wifi disable` first, and enable Wi-Fi again afterwards.

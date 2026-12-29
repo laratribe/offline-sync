@@ -1,8 +1,11 @@
 package com.laratribe.offlinesync
 
+import android.Manifest
 import android.app.Activity
+import android.app.NotificationManager
 import android.content.Context
 import android.content.Intent
+import android.os.Build
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
@@ -11,8 +14,10 @@ import androidx.work.WorkInfo
 import androidx.work.WorkManager
 import androidx.work.testing.TestWorkerBuilder
 import com.nativephp.mobile.lifecycle.NativePHPLifecycle
+import okhttp3.mockwebserver.Dispatcher
 import okhttp3.mockwebserver.MockResponse
 import okhttp3.mockwebserver.MockWebServer
+import okhttp3.mockwebserver.RecordedRequest
 import org.json.JSONObject
 import org.junit.After
 import org.junit.Assert.assertEquals
@@ -128,6 +133,26 @@ class DeviceTest {
             NativePHPLifecycle.post("onPause")
         }
         assertTrue("sent once the app is left", eventually { server.requestCount == 1 })
+    }
+
+    @Test fun aBackgroundRunNotifiesOnlyWhenAskedTo() {
+        assumeTrue("needs validated internet", engine.network().connected)
+        if (Build.VERSION.SDK_INT >= 33) InstrumentationRegistry.getInstrumentation().uiAutomation
+            .grantRuntimePermission(context.packageName, Manifest.permission.POST_NOTIFICATIONS)
+        val manager = context.getSystemService(NotificationManager::class.java)
+        manager.cancelAll()
+        server.dispatcher = object : Dispatcher() {
+            override fun dispatch(request: RecordedRequest) = MockResponse().setResponseCode(200)
+        }
+        for (notify in listOf(false, true)) {
+            call(OfflineSyncFunctions.Configure(context), "allow_insecure" to true, "auto_sync" to false, "notify" to notify, "notify_title" to "Done")
+            call(OfflineSyncFunctions.Enqueue(context), "url" to server.url("/x").toString(), "method" to "POST", "body" to "{}")
+            // The job enqueue() left behind does the work, as when the app is closed.
+            assertTrue(eventually { engine.store.counts("default").optInt("pending") + engine.store.counts("default").optInt("syncing") == 0 })
+            if (notify) assertTrue(eventually { manager.activeNotifications.any { it.notification.extras.getString("android.title") == "Done" } })
+            else { Thread.sleep(500); assertEquals(0, manager.activeNotifications.size) }
+        }
+        manager.cancelAll()
     }
 
     @Test fun bridgeErrorsHaveCodes() {

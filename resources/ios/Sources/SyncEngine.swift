@@ -31,6 +31,9 @@ final class OfflineSyncEngine {
     private var state = OfflineSyncNetworkState(connected: false, type: "unknown", metered: false)
     private var timer: DispatchWorkItem?
     private var started = false
+    private var foreground = false
+    /// Completed since the app was last open.
+    private var unannounced = 0
 
     private init() {
         let support = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
@@ -43,7 +46,8 @@ final class OfflineSyncEngine {
         runner = OfflineSyncRunner(
             store: store, transport: transport,
             network: { OfflineSyncEngine.shared.network() },
-            emit: { OfflineSyncEngine.emit($0, $1) }
+            emit: { OfflineSyncEngine.emit($0, $1) },
+            networkGrace: 1
         )
         runner.background = uploader
         transport.background = uploader
@@ -59,7 +63,7 @@ final class OfflineSyncEngine {
         uploader.start(
             store: store, runner: runner,
             launched: { [weak self] in self?.autoSync("launch") },
-            finished: { [weak self] in self?.requestSync("background") }
+            finished: { [weak self] in self?.uploadFinished(completed: $0) }
         )
 
         monitor.pathUpdateHandler = { [weak self] in self?.pathChanged($0) }
@@ -67,9 +71,14 @@ final class OfflineSyncEngine {
 
         let center = NotificationCenter.default
         center.addObserver(forName: UIApplication.didBecomeActiveNotification, object: nil, queue: nil) { [weak self] _ in
+            self?.lock.withLock {
+                self?.foreground = true
+                self?.unannounced = 0
+            }
             self?.autoSync("foreground")
         }
         center.addObserver(forName: UIApplication.didEnterBackgroundNotification, object: nil, queue: nil) { [weak self] _ in
+            self?.lock.withLock { self?.foreground = false }
             self?.enteredBackground()
         }
     }
@@ -95,9 +104,9 @@ final class OfflineSyncEngine {
 
         Self.emit("ConnectivityChanged", ["connected": now.connected, "type": now.type, "metered": now.metered])
         if connected {
-            perform {
+            performInTime { signal in
                 try self.store.forgetNetworkBackoff()
-                if try self.runner.config().autoSync { try self.sync("connectivity") }
+                if try self.runner.config().autoSync { try self.sync("connectivity", signal) }
             }
         }
     }
@@ -117,23 +126,44 @@ final class OfflineSyncEngine {
         }
     }
 
-    func requestSync(_ reason: String) { perform { try self.sync(reason) } }
+    /// The same, with iOS asked not to suspend us before it is done. A request
+    /// cut off by suspension would count as a lost connection.
+    private func performInTime(_ block: @escaping (OfflineSyncStopSignal) throws -> Void) {
+        let signal = OfflineSyncStopSignal()
+        // Only this run: any other has its own time, or that of a background task.
+        let time = OfflineSyncBackgroundTime { [weak self] in self?.runner.stop(signal) }
+        perform {
+            defer { time.end() }
+            try block(signal)
+        }
+    }
+
+    func requestSync(_ reason: String) { performInTime { try self.sync(reason, $0) } }
 
     private func autoSync(_ reason: String) {
-        perform { if try self.runner.config().autoSync { try self.sync(reason) } }
+        performInTime { if try self.runner.config().autoSync { try self.sync(reason, $0) } }
+    }
+
+    private func uploadFinished(completed: Bool) {
+        // Holds the app awake until the notification is handed over too.
+        let time = OfflineSyncBackgroundTime {}
+        notifyCompleted(completed ? 1 : 0) { time.end() }
+        requestSync("background")
     }
 
     /// After enqueue(). Asks for background time first, in case we are suspended next.
     func operationAdded() {
-        perform {
+        performInTime { signal in
             try self.schedule()
-            if try self.runner.config().autoSync { try self.sync("enqueue") }
+            if try self.runner.config().autoSync { try self.sync("enqueue", signal) }
         }
     }
 
-    private func sync(_ reason: String, _ signal: OfflineSyncStopSignal = OfflineSyncStopSignal()) throws {
+    private func sync(_ reason: String, _ signal: OfflineSyncStopSignal) throws {
         defer { rescheduleQuietly() }
-        try runner.run(reason, signal: signal)
+        let completed = try runner.run(reason, signal: signal)
+        let time = OfflineSyncBackgroundTime {}
+        notifyCompleted(completed) { time.end() }
     }
 
     private func rescheduleQuietly() {
@@ -141,27 +171,15 @@ final class OfflineSyncEngine {
             try schedule()
         } catch {
             NativeLog.error("OfflineSync could not schedule: \((error as? OfflineSyncError)?.code ?? "UNKNOWN_ERROR")")
+            // Before the first unlock after a restart the queue cannot be read.
+            // Without a new request, iOS would not run us again until the app is opened.
+            submit(earliest: Date(timeIntervalSinceNow: 900))
         }
     }
 
     /// iOS suspends us within seconds. Ask for time to finish the current run.
     private func enteredBackground() {
-        let signal = OfflineSyncStopSignal()
-        var assertion = UIBackgroundTaskIdentifier.invalid
-        let end = {
-            DispatchQueue.main.async {
-                if assertion != .invalid { UIApplication.shared.endBackgroundTask(assertion) }
-                assertion = .invalid
-            }
-        }
-        assertion = UIApplication.shared.beginBackgroundTask(withName: "offline-sync") { [weak self] in
-            // We are about to be suspended, so whichever run is active must end too.
-            self?.runner.stop(signal)
-            self?.runner.stop()
-            end()
-        }
-        perform {
-            defer { end() }
+        performInTime { signal in
             if try self.runner.config().autoSync { try self.sync("background", signal) } else { try self.schedule() }
         }
     }
@@ -193,7 +211,10 @@ final class OfflineSyncEngine {
             return
         }
 
-        let earliest = Date(timeIntervalSince1970: Double(due) / 1000)
+        submit(earliest: Date(timeIntervalSince1970: Double(due) / 1000))
+    }
+
+    private func submit(earliest: Date) {
         let refresh = BGAppRefreshTaskRequest(identifier: Self.refreshTask)
         refresh.earliestBeginDate = earliest
         let processing = BGProcessingTaskRequest(identifier: Self.processingTask)
@@ -223,10 +244,11 @@ final class OfflineSyncEngine {
             // First, because after expiry there may be no time left to ask again.
             self.rescheduleQuietly()
             do {
+                guard try self.runner.config().background else { return finish.call(true) }
                 let completed = try self.runner.run("background", wait: true, signal: signal)
                 try self.schedule()
-                self.notifyCompleted(completed)
-                finish.call(true)
+                // iOS may suspend us as soon as the task is completed.
+                self.notifyCompleted(completed) { finish.call(true) }
             } catch {
                 NativeLog.error("OfflineSync background run failed: \((error as? OfflineSyncError)?.code ?? "UNKNOWN_ERROR")")
                 finish.call(false)
@@ -259,6 +281,7 @@ final class OfflineSyncEngine {
     }
 
     private static func backgroundRefreshAvailable() -> Bool {
+        if ProcessInfo.processInfo.isLowPowerModeEnabled { return false }
         let read = { UIApplication.shared.backgroundRefreshStatus == .available }
         return Thread.isMainThread ? read() : DispatchQueue.main.sync(execute: read)
     }
@@ -271,15 +294,54 @@ final class OfflineSyncEngine {
         }
     }
 
-    private func notifyCompleted(_ count: Int) {
-        guard count > 0, let config = try? runner.config(), config.notify else { return }
+    /// Tell the user, unless they are looking at the app. `done` is always called.
+    private func notifyCompleted(_ completed: Int, done: @escaping () -> Void) {
+        // The next notification replaces this one, so it must include it.
+        let count = lock.withLock { () -> Int in
+            if completed == 0 || foreground { return 0 }
+            unannounced += completed
+            return unannounced
+        }
+        guard count > 0, let config = try? runner.config(), config.notify else { return done() }
         UNUserNotificationCenter.current().getNotificationSettings { settings in
-            guard settings.authorizationStatus == .authorized else { return }
+            guard [.authorized, .provisional].contains(settings.authorizationStatus) else { return done() }
             let content = UNMutableNotificationContent()
             content.title = config.notifyTitle
             content.body = config.notifyBody.replacingOccurrences(of: ":count", with: "\(count)")
-            UNUserNotificationCenter.current().add(UNNotificationRequest(identifier: "laratribe.offline-sync", content: content, trigger: nil))
+            UNUserNotificationCenter.current().add(UNNotificationRequest(identifier: "laratribe.offline-sync", content: content, trigger: nil)) { _ in done() }
         }
+    }
+}
+
+/// Asks iOS to keep the app running, until `end()` or until time is up.
+private final class OfflineSyncBackgroundTime {
+    private let lock = NSLock()
+    private var identifier = UIBackgroundTaskIdentifier.invalid
+    private var ended = false
+
+    init(expired: @escaping () -> Void) {
+        let granted = UIApplication.shared.beginBackgroundTask(withName: "offline-sync") {
+            expired()
+            self.end()
+        }
+        let late = lock.withLock { () -> Bool in
+            identifier = granted
+            return ended
+        }
+        if late { release() }
+    }
+
+    func end() {
+        lock.withLock { ended = true }
+        release()
+    }
+
+    private func release() {
+        let granted = lock.withLock { () -> UIBackgroundTaskIdentifier in
+            defer { identifier = .invalid }
+            return identifier
+        }
+        if granted != .invalid { UIApplication.shared.endBackgroundTask(granted) }
     }
 }
 

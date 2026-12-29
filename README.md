@@ -14,7 +14,7 @@ OfflineSync::enqueue([
 
 Once `enqueue()` returns, the request is stored in an encrypted SQLite queue on the device. It survives restarts, and is sent without PHP running, so it also works in the background.
 
-> **Version 1.0.0.** Tested on an Android emulator and an iOS simulator, not yet on physical phones. See [what has been verified](docs/verification.md) and what still needs a physical device.
+> **Version 1.0.0.** Tested on an Android emulator and an iOS simulator, not yet on physical phones. See [what has been verified](docs/verification.md).
 
 ## Laravel queue or this package?
 
@@ -206,6 +206,7 @@ Every failure throws an `OfflineSyncException` with an `errorCode`. Subclasses: 
 | 2xx | Completed |
 | 408, 423, 425, 429, 500, 502, 503, 504, timeout, lost connection | Retried with exponential backoff and jitter, up to `max_attempts` |
 | No route, DNS failure, connection refused | Retried without using up attempts |
+| The phone went offline or changed networks while sending | Sent again on the next connection, without using up an attempt |
 | 401 | Queue held until a new token arrives. If the request had its own `Authorization` header, or the token belongs to another server, only that operation fails |
 | 409, 412 | Conflict |
 | Anything else, including redirects | Failed at once |

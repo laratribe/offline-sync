@@ -197,6 +197,32 @@ final class SyncTests: Harness {
         XCTAssertEqual(Set(keys).count, 40)
     }
 
+    func testLosingOrSwitchingTheNetworkCostsNoAttempt() throws {
+        for after in [
+            OfflineSyncNetworkState(connected: false, type: "none", metered: false),
+            OfflineSyncNetworkState(connected: true, type: "cellular", metered: true),
+        ] {
+            state = OfflineSyncNetworkState(connected: true, type: "wifi", metered: false)
+            var requests = 0
+            server.handler = { [unowned self] _ in
+                requests += 1
+                if requests > 1 { return .status(200) }
+                state = after
+                return .disconnect
+            }
+            let id = try enqueue("/items", ["max_attempts": 1])
+            try runner.run("manual")
+            if !after.connected {
+                XCTAssertEqual(try status(id), "pending")
+                XCTAssertEqual(try number(id, "attempts"), 0)
+                state.connected = true
+                try runner.run("connectivity")
+            }
+            XCTAssertEqual(try status(id), "completed")
+            XCTAssertEqual(requests, 2)
+        }
+    }
+
     func testBeingStoppedByTheSystemCostsNoAttempt() throws {
         server.reply(.hang)
         try configure(["timeout_ms": 30_000])

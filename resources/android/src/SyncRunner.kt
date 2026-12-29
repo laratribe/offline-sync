@@ -24,7 +24,14 @@ class SyncRunner(
     private val emit: (event: String, payload: JSONObject) -> Unit,
     private val clock: () -> Long = System::currentTimeMillis,
     private val random: () -> Double = Random::nextDouble,
+    /** How long the system may take to notice that the network is gone. */
+    private val networkGraceMs: Long = 0,
 ) {
+    private companion object {
+        /** Failures that losing the network causes too. */
+        val INTERRUPTIBLE = setOf("CONNECTION_LOST", "TIMEOUT")
+    }
+
     /** When to run next. [unmetered] when nothing can be sent before there is such a network. */
     class NextRun(val at: Long, val unmetered: Boolean)
 
@@ -162,6 +169,7 @@ class SyncRunner(
         }
 
         val token: String?
+        val before = network()
         val outcome = try {
             token = store.authorization(operation.account, operation.origin)
             transport.send(operation, token, config, UploadProgress(operation))
@@ -180,6 +188,9 @@ class SyncRunner(
             is Outcome.Failed -> {
                 if (outcome.permanent) {
                     fail(operation, outcome.code, outcome.message, null, null)
+                } else if (outcome.code in INTERRUPTIBLE && networkLeft(before)) {
+                    store.release(id, 0, "INTERRUPTED", "The network changed while this was being sent.")
+                    Verdict.RETRY
                 } else if (!outcome.counts) {
                     val delay = SyncPolicy.backoff(operation.networkFailures + 1, config.baseDelayMs, config.maxDelayMs, config.jitterPercent, random())
                     store.release(id, clock() + delay, outcome.code, outcome.message)
@@ -191,6 +202,17 @@ class SyncRunner(
                 }
             }
             is Outcome.Answered -> answered(operation, config, outcome, token)
+        }
+    }
+
+    /** Whether the phone itself went offline or moved to another network. */
+    private fun networkLeft(before: NetworkState): Boolean {
+        val deadline = System.nanoTime() + networkGraceMs * 1_000_000
+        while (true) {
+            val now = network()
+            if (!now.connected || now.type != before.type) return true
+            if (System.nanoTime() >= deadline) return false
+            Thread.sleep(50)
         }
     }
 

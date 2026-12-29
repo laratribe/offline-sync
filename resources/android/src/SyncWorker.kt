@@ -16,7 +16,9 @@ class SyncWorker(context: Context, parameters: WorkerParameters) : Worker(contex
     override fun doWork(): Result = try {
         val engine = SyncEngine.get(applicationContext)
         engine.notifyCompleted(engine.runner.run("background", wait = true, signal = signal))
-        engine.schedule(fromWorker = true)
+        // Android runs a stopped job again itself. Adding another each time
+        // would leave a growing chain of them.
+        if (!isStopped) engine.schedule(fromWorker = true)
         Result.success()
     } catch (e: OfflineSyncError) {
         Log.w(SyncEngine.TAG, "Background sync: ${e.code}")

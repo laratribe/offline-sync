@@ -14,15 +14,15 @@ final class OfflineSyncUploadSession: NSObject, OfflineSyncBackgroundUploader, U
     private var store: OfflineSyncStore?
     private var runner: OfflineSyncRunner?
     private var launched: () -> Void = {}
-    private var finished: () -> Void = {}
+    private var finished: (_ completed: Bool) -> Void = { _ in }
     private var session: URLSession?
     private let lock = NSLock()
     private var responses: [Int: Data] = [:]
     private var known: Set<String>?
 
     /// `launched` runs once, when the uploads of an earlier process are known;
-    /// `finished` after each upload.
-    func start(store: OfflineSyncStore, runner: OfflineSyncRunner, launched: @escaping () -> Void, finished: @escaping () -> Void) {
+    /// `finished` after each upload, with whether it completed.
+    func start(store: OfflineSyncStore, runner: OfflineSyncRunner, launched: @escaping () -> Void, finished: @escaping (_ completed: Bool) -> Void) {
         self.store = store
         self.runner = runner
         self.launched = launched
@@ -99,6 +99,7 @@ final class OfflineSyncUploadSession: NSObject, OfflineSyncBackgroundUploader, U
         let body = lock.withLock { responses.removeValue(forKey: task.taskIdentifier) }
         guard let id = task.taskDescription, let store, let runner, let claim = try? store.detachedClaim(id) else { return }
 
+        var completed = false
         do {
             let config = try runner.config()
             let outcome: OfflineSyncOutcome
@@ -117,13 +118,13 @@ final class OfflineSyncUploadSession: NSObject, OfflineSyncBackgroundUploader, U
             // the system does not say, assume it was not: resending on every 401
             // would never end.
             let sent = try task.originalRequest?.value(forHTTPHeaderField: "Authorization") ?? store.authorization(claim.account, origin: claim.origin)
-            try runner.settle(claim, outcome, config, token: claim.authorizesItself ? nil : sent)
+            completed = try runner.settle(claim, outcome, config, token: claim.authorizesItself ? nil : sent) == .success
         } catch {
             // Left as being sent. The next run finds it gone and requeues it.
             NativeLog.error("OfflineSync could not record an upload: \((error as? OfflineSyncError)?.code ?? "UNKNOWN_ERROR")")
         }
         try? FileManager.default.removeItem(at: store.filesDirectory.appendingPathComponent("\(id)-body"))
-        finished()
+        finished(completed)
     }
 
     func urlSessionDidFinishEvents(forBackgroundURLSession session: URLSession) {

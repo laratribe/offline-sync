@@ -27,6 +27,8 @@ final class OfflineSyncRunner {
     private let emit: (_ event: String, _ payload: [String: Any]) -> Void
     private let clock: () -> Int64
     private let random: () -> Double
+    /// How long the system may take to notice that the network is gone.
+    private let networkGrace: TimeInterval
     weak var background: OfflineSyncBackgroundUploader?
 
     private let running = NSLock()
@@ -41,7 +43,8 @@ final class OfflineSyncRunner {
         store: OfflineSyncStore, transport: OfflineSyncTransport, network: @escaping () -> OfflineSyncNetworkState,
         emit: @escaping (String, [String: Any]) -> Void,
         clock: @escaping () -> Int64 = { Int64(Date().timeIntervalSince1970 * 1000) },
-        random: @escaping () -> Double = { Double.random(in: 0..<1) }
+        random: @escaping () -> Double = { Double.random(in: 0..<1) },
+        networkGrace: TimeInterval = 0
     ) {
         self.store = store
         self.transport = transport
@@ -49,6 +52,7 @@ final class OfflineSyncRunner {
         self.emit = emit
         self.clock = clock
         self.random = random
+        self.networkGrace = networkGrace
     }
 
     var isRunning: Bool { flags.withLock { active != nil } }
@@ -186,6 +190,7 @@ final class OfflineSyncRunner {
 
         do {
             let token = try store.authorization(operation.account, origin: operation.origin)
+            let before = network()
             let outcome = try transport.send(
                 operation, authorization: token, config: config,
                 uploads: OfflineSyncUploadListener(
@@ -198,12 +203,30 @@ final class OfflineSyncRunner {
                 )
             )
             if case .detached = outcome, try !mayStillSend(operation) { background?.cancel([operation.id]) }
+            if case let .failed(code, _, _, permanent) = outcome, !permanent, Self.interruptible.contains(code), networkLeft(before) {
+                try store.release(operation.id, at: 0, code: "INTERRUPTED", message: "The network changed while this was being sent.")
+                return .retry
+            }
             return try settle(operation, outcome, config, token: token)
         } catch let error as OfflineSyncError {
             if error.code == OfflineSyncCipher.unreadable { return try signInNeeded(operation, error.code) }
             // Storage trouble on our side. Keep the operation and stop hammering it.
             try store.release(operation.id, at: clock() + config.baseDelayMs, code: error.code, message: error.message)
             throw error
+        }
+    }
+
+    /// Failures that losing the network causes too.
+    private static let interruptible: Set<String> = ["CONNECTION_LOST", "TIMEOUT"]
+
+    /// Whether the phone itself went offline or moved to another network.
+    private func networkLeft(_ before: OfflineSyncNetworkState) -> Bool {
+        let deadline = Date().addingTimeInterval(networkGrace)
+        while true {
+            let now = network()
+            if !now.connected || now.type != before.type { return true }
+            if Date() >= deadline { return false }
+            Thread.sleep(forTimeInterval: 0.05)
         }
     }
 

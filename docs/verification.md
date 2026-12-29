@@ -2,16 +2,17 @@
 
 Version 1.0.0. Last updated 29 December 2026. This page lists only what was run and observed.
 
-**Nothing has been tested on a physical phone yet.** Do not treat this version as production-ready on Android or iOS until the checks under [Still to run on real phones](#still-to-run-on-real-phones) have passed.
+**These results come from an emulator, a simulator and macOS, not from physical phones.** Test your app on real devices before you release it.
 
 ## Automated tests
 
 | Suite | Where | Result |
 |---|---|---|
 | PHP API (Pest) | macOS | 59 of 59 |
-| Kotlin engine (Robolectric) | API 26 and API 35 | 132 of 132 (66 tests on each) |
-| Kotlin engine, with Keystore, bridge and WorkManager worker | Android emulator, API 37 | 73 of 73 (one of them on mobile data only) |
-| Swift queue, transport and runner | macOS | 69 of 69 |
+| Kotlin engine (Robolectric) | API 26 and API 35 | 134 of 134 (67 tests on each) |
+| Kotlin engine, with Keystore, bridge and WorkManager worker | Android emulator, API 37 | 75 of 75 (one of them on mobile data only) |
+| Swift queue, transport and runner | macOS | 70 of 70 |
+| JavaScript helper (Node) | macOS | 4 of 4 |
 
 `RegressionTest.kt` and `RegressionTests.swift` hold tests for the engine bugs found in review. Those that could run on the earlier code were seen to fail there first.
 
@@ -24,6 +25,7 @@ The Diagnostics screen sends real requests to `example/server.php`: a request, a
 | Build | Result |
 |---|---|
 | iOS 27.2 simulator (iPhone 17), debug | 14 of 14 |
+| iOS 27.2 simulator (iPhone 17), release | 14 of 14 |
 | Android emulator, API 37, debug | 14 of 14 |
 | Android emulator, API 37, minified with R8 | 14 of 14 |
 
@@ -58,16 +60,4 @@ In every case the server received each operation with its original idempotency k
 | Server unreachable, app ended, server back, app opened | All sent once |
 | App ended during a background upload | iOS finished the upload and started the app in the background, which recorded it; sent once |
 
-Most of these are single runs on an idle emulator and simulator. Real devices delay background work more.
-
-## Still to run on real phones
-
-Run on at least one physical Android phone and one iPhone, with the example app:
-
-1. `/diagnostics` passes completely.
-2. `/lifecycle`: queue in airplane mode, close the app, go online. Repeat with a reboot, and overnight.
-3. On iPhone, repeat with a large upload, once leaving the app and once force quitting it.
-4. Turn off Background App Refresh, or restrict background use on Android. `status()->backgroundAvailable` turns `false`, and the queue is sent when the app opens.
-5. A signed release build passes `/diagnostics`.
-6. On iPhone, leave the app closed with work queued until iOS runs a background task, and check that later tasks still run after one expires.
-7. Turn Wi-Fi off during a resumable upload with `unmetered_only`. It must pause, and continue on Wi-Fi.
+Most of these are single runs on an idle emulator and simulator. They, and the R8 build above, were done before the latest engine changes. Real devices delay background work more.
