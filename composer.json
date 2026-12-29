@@ -1,0 +1,33 @@
+{
+    "name": "laratribe/offline-sync",
+    "description": "Offline request queue and background synchronization for NativePHP Mobile v4, with native Kotlin and Swift engines behind one PHP API.",
+    "version": "1.0.0",
+    "type": "nativephp-plugin",
+    "license": "MIT",
+    "keywords": ["nativephp", "nativephp-plugin", "laravel", "offline", "sync", "queue", "android", "ios"],
+    "require": {
+        "php": "^8.3",
+        "ext-json": "*",
+        "illuminate/contracts": "^11.0|^12.0|^13.0",
+        "illuminate/support": "^11.0|^12.0|^13.0",
+        "nativephp/mobile": "^4.0"
+    },
+    "require-dev": {
+        "laravel/pint": "^1.24",
+        "orchestra/testbench": "^10.0|^11.0",
+        "pestphp/pest": "^3.0|^4.0|^5.0"
+    },
+    "autoload": { "psr-4": { "LaraTribe\\OfflineSync\\": "src/" } },
+    "autoload-dev": { "psr-4": { "LaraTribe\\OfflineSync\\Tests\\": "tests/" } },
+    "scripts": { "test": "pest", "lint": "pint --test" },
+    "extra": {
+        "laravel": {
+            "providers": ["LaraTribe\\OfflineSync\\OfflineSyncServiceProvider"],
+            "aliases": { "OfflineSync": "LaraTribe\\OfflineSync\\Facades\\OfflineSync" }
+        },
+        "nativephp": { "manifest": "nativephp.json" },
+        "branch-alias": { "dev-main": "1.x-dev" }
+    },
+    "config": { "sort-packages": true, "allow-plugins": { "pestphp/pest-plugin": true } },
+    "minimum-stability": "stable"
+}

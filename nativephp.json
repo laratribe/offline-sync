@@ -1,0 +1,178 @@
+{
+    "namespace": "OfflineSync",
+    "platforms": [
+        "android",
+        "ios"
+    ],
+    "bridge_functions": [
+        {
+            "name": "OfflineSync.Configure",
+            "android": "com.laratribe.offlinesync.OfflineSyncFunctions.Configure",
+            "android_params": [
+                "context"
+            ],
+            "ios": "OfflineSyncFunctions.Configure",
+            "description": "Persist engine settings on the device"
+        },
+        {
+            "name": "OfflineSync.SetAccount",
+            "android": "com.laratribe.offlinesync.OfflineSyncFunctions.SetAccount",
+            "android_params": [
+                "context"
+            ],
+            "ios": "OfflineSyncFunctions.SetAccount",
+            "description": "Activate an account and store its credential securely"
+        },
+        {
+            "name": "OfflineSync.ClearAccount",
+            "android": "com.laratribe.offlinesync.OfflineSyncFunctions.ClearAccount",
+            "android_params": [
+                "context"
+            ],
+            "ios": "OfflineSyncFunctions.ClearAccount",
+            "description": "Sign out of an account, optionally deleting its queue"
+        },
+        {
+            "name": "OfflineSync.Enqueue",
+            "android": "com.laratribe.offlinesync.OfflineSyncFunctions.Enqueue",
+            "android_params": [
+                "context"
+            ],
+            "ios": "OfflineSyncFunctions.Enqueue",
+            "description": "Persist an operation in the queue"
+        },
+        {
+            "name": "OfflineSync.Sync",
+            "android": "com.laratribe.offlinesync.OfflineSyncFunctions.Sync",
+            "android_params": [
+                "context"
+            ],
+            "ios": "OfflineSyncFunctions.Sync",
+            "description": "Start synchronizing now, without waiting for it"
+        },
+        {
+            "name": "OfflineSync.Pause",
+            "android": "com.laratribe.offlinesync.OfflineSyncFunctions.Pause",
+            "android_params": [
+                "context"
+            ],
+            "ios": "OfflineSyncFunctions.Pause",
+            "description": "Pause synchronization"
+        },
+        {
+            "name": "OfflineSync.Resume",
+            "android": "com.laratribe.offlinesync.OfflineSyncFunctions.Resume",
+            "android_params": [
+                "context"
+            ],
+            "ios": "OfflineSyncFunctions.Resume",
+            "description": "Resume synchronization"
+        },
+        {
+            "name": "OfflineSync.Cancel",
+            "android": "com.laratribe.offlinesync.OfflineSyncFunctions.Cancel",
+            "android_params": [
+                "context"
+            ],
+            "ios": "OfflineSyncFunctions.Cancel",
+            "description": "Cancel an operation that is not in flight"
+        },
+        {
+            "name": "OfflineSync.Retry",
+            "android": "com.laratribe.offlinesync.OfflineSyncFunctions.Retry",
+            "android_params": [
+                "context"
+            ],
+            "ios": "OfflineSyncFunctions.Retry",
+            "description": "Requeue one or all failed operations"
+        },
+        {
+            "name": "OfflineSync.Resolve",
+            "android": "com.laratribe.offlinesync.OfflineSyncFunctions.Resolve",
+            "android_params": [
+                "context"
+            ],
+            "ios": "OfflineSyncFunctions.Resolve",
+            "description": "Resolve a conflicted operation"
+        },
+        {
+            "name": "OfflineSync.List",
+            "android": "com.laratribe.offlinesync.OfflineSyncFunctions.List",
+            "android_params": [
+                "context"
+            ],
+            "ios": "OfflineSyncFunctions.List",
+            "description": "List operations of the active account"
+        },
+        {
+            "name": "OfflineSync.Find",
+            "android": "com.laratribe.offlinesync.OfflineSyncFunctions.Find",
+            "android_params": [
+                "context"
+            ],
+            "ios": "OfflineSyncFunctions.Find",
+            "description": "Fetch one operation of the active account"
+        },
+        {
+            "name": "OfflineSync.Status",
+            "android": "com.laratribe.offlinesync.OfflineSyncFunctions.Status",
+            "android_params": [
+                "context"
+            ],
+            "ios": "OfflineSyncFunctions.Status",
+            "description": "Queue counts and engine state"
+        },
+        {
+            "name": "OfflineSync.Purge",
+            "android": "com.laratribe.offlinesync.OfflineSyncFunctions.Purge",
+            "android_params": [
+                "context"
+            ],
+            "ios": "OfflineSyncFunctions.Purge",
+            "description": "Delete finished operations"
+        }
+    ],
+    "events": [
+        "LaraTribe\\OfflineSync\\Events\\ConnectivityChanged",
+        "LaraTribe\\OfflineSync\\Events\\SyncStarted",
+        "LaraTribe\\OfflineSync\\Events\\SyncFinished",
+        "LaraTribe\\OfflineSync\\Events\\OperationCompleted",
+        "LaraTribe\\OfflineSync\\Events\\OperationFailed",
+        "LaraTribe\\OfflineSync\\Events\\ConflictDetected",
+        "LaraTribe\\OfflineSync\\Events\\AuthenticationRequired",
+        "LaraTribe\\OfflineSync\\Events\\UploadProgress"
+    ],
+    "android": {
+        "min_version": 26,
+        "init_function": "com.laratribe.offlinesync.initializeOfflineSync",
+        "permissions": [
+            "android.permission.INTERNET",
+            "android.permission.ACCESS_NETWORK_STATE",
+            "android.permission.POST_NOTIFICATIONS"
+        ],
+        "dependencies": {
+            "implementation": [
+                "androidx.work:work-runtime:2.10.5",
+                "com.squareup.okhttp3:okhttp:4.12.0"
+            ]
+        }
+    },
+    "ios": {
+        "min_version": "18.2",
+        "init_function": "initializeOfflineSync",
+        "background_modes": [
+            "fetch",
+            "processing"
+        ],
+        "info_plist": {
+            "BGTaskSchedulerPermittedIdentifiers": [
+                "com.laratribe.offlinesync.refresh",
+                "com.laratribe.offlinesync.processing"
+            ]
+        },
+        "dependencies": {
+            "swift_packages": [],
+            "pods": []
+        }
+    }
+}

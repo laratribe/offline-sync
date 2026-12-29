@@ -1,0 +1,41 @@
+{
+    "classify": [
+        [200, "success"], [201, "success"], [204, "success"],
+        [301, "permanent"], [302, "permanent"], [304, "permanent"],
+        [400, "permanent"], [401, "auth"], [403, "permanent"], [404, "permanent"],
+        [408, "retry"], [409, "conflict"], [412, "conflict"], [413, "permanent"],
+        [422, "permanent"], [423, "retry"], [425, "retry"], [429, "retry"],
+        [500, "retry"], [501, "permanent"], [502, "retry"], [503, "retry"], [504, "retry"], [505, "permanent"]
+    ],
+    "backoff": [
+        {"attempt": 1, "base": 5000, "max": 3600000, "jitter": 0, "random": 0.3, "expected": 5000},
+        {"attempt": 2, "base": 5000, "max": 3600000, "jitter": 0, "random": 0.3, "expected": 10000},
+        {"attempt": 4, "base": 5000, "max": 3600000, "jitter": 0, "random": 0.3, "expected": 40000},
+        {"attempt": 0, "base": 5000, "max": 3600000, "jitter": 0, "random": 0.3, "expected": 5000},
+        {"attempt": 20, "base": 5000, "max": 3600000, "jitter": 0, "random": 0.3, "expected": 3600000},
+        {"attempt": 5000, "base": 5000, "max": 3600000, "jitter": 0, "random": 0.3, "expected": 3600000},
+        {"attempt": 1, "base": 5000, "max": 3600000, "jitter": 50, "random": 0.0, "expected": 2500},
+        {"attempt": 1, "base": 5000, "max": 3600000, "jitter": 50, "random": 0.5, "expected": 3750},
+        {"attempt": 1, "base": 5000, "max": 3600000, "jitter": 100, "random": 0.5, "expected": 2500}
+    ],
+    "retry_after_now": 1792000000000,
+    "retry_after": [
+        {"header": "120", "expected": 120000},
+        {"header": " 5 ", "expected": 5000},
+        {"header": "0", "expected": 0},
+        {"header": "-5", "expected": null},
+        {"header": "soon", "expected": null},
+        {"header": "", "expected": null},
+        {"header": "99999999999999999999", "expected": null},
+        {"header": "999999999", "expected": 604800000},
+        {"header": "Wed, 14 Oct 2026 17:48:20 GMT", "expected": 100000},
+        {"header": "Wed, 14 Oct 2020 17:48:20 GMT", "expected": 0}
+    ],
+    "origin": [
+        {"url": "https://API.example.com/v1/x?y=1", "expected": "https://api.example.com:443"},
+        {"url": "http://10.0.2.2:8080/a", "expected": "http://10.0.2.2:8080"},
+        {"url": "https://api.example.com:443", "expected": "https://api.example.com:443"},
+        {"url": "https://api.example.com.evil.test/", "expected": "https://api.example.com.evil.test:443"},
+        {"url": "not a url", "expected": null}
+    ]
+}

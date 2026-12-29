@@ -1,0 +1,15 @@
+/vendor
+/composer.lock
+.DS_Store
+.phpunit.cache
+.phpunit.result.cache
+/tests/android/.gradle
+/tests/android/build
+/tests/android/.kotlin
+/tests/android/local.properties
+/tests/ios/.build
+/tests/ios/.swiftpm
+/example/vendor
+/example/nativephp
+/example/node_modules
+/example/.env
