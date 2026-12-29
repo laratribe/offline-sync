@@ -273,3 +273,13 @@ See [CONTRIBUTING.md](CONTRIBUTING.md) for the test suites and the [example app]
 ## License
 
 [MIT](LICENSE)
+
+## 👤 Author
+
+**Vishal Tiwadi**
+
+- GitHub: [@Vishal09Software](https://github.com/Vishal09Software)
+- Email: [vishaltiwadi09@gmail.com](mailto:vishaltiwadi09@gmail.com)
+
+If you find this package useful, please give it a ⭐️ on [GitHub](https://github.com/laratribe/offline-sync)!
+
